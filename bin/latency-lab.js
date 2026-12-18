@@ -3,6 +3,7 @@ import { loadConfig } from "../src/config.js";
 import { generateRunReport } from "../src/report.js";
 import { runFullExperiment } from "../src/benchmark/full-experiment.js";
 import { DEFAULT_READ_BENCHMARK, runReadBenchmark } from "../src/benchmark/read-benchmark.js";
+import { DEFAULT_SNAPSHOT_BENCHMARK, runSnapshotBenchmark } from "../src/benchmark/snapshot-benchmark.js";
 
 const help = `Usage: latency-lab <command>
 
@@ -13,6 +14,11 @@ Commands:
                Replay the scenario into both /w-dist strategies (recompute and
                incremental) in one process and time the read at every N-th day;
                build the service first (npm --prefix service run build)
+  comunica-snapshot [--pods N] [--day N] [--repetitions N]
+               Non-incremental baseline: start a mock that already serves day N
+               (default: the last day) and let a plain Comunica engine query
+               every pod's snapshot and compute the table from scratch, once
+               per repetition
   report FILE [--error FILE] [--output FILE]
                Generate a self-contained HTML report for one repetition file
   help         Show this help
@@ -56,6 +62,24 @@ async function main() {
       process.exitCode = 1;
     } else if (!result.allIdentical) {
       console.log("Some checkpoints differ by one rounding step (0.01); see maxDifference in the records");
+    }
+    return undefined;
+  }
+  if (command === "comunica-snapshot") {
+    const flags = { "--pods": "podCount", "--day": "day", "--repetitions": "repetitions" };
+    const options = { ...DEFAULT_SNAPSHOT_BENCHMARK };
+    for (let index = 1; index < args.length; index += 2) {
+      const key = flags[args[index]];
+      const value = Number(args[index + 1]);
+      if (!key) throw new Error(`Unknown comunica-snapshot option: ${args[index]}`);
+      if (!Number.isInteger(value) || value <= 0) throw new Error(`${args[index]} must be a positive integer`);
+      options[key] = value;
+    }
+    const result = await runSnapshotBenchmark(await loadConfig(), options);
+    console.log(`Comunica snapshot: ${result.output}`);
+    if (result.correct < result.completed) {
+      console.error("A snapshot returned a wrong table; see the repetition records");
+      process.exitCode = 1;
     }
     return undefined;
   }

@@ -27,7 +27,7 @@ const YEAR_FIELDS = ["yearWallMs", "sumEndToEndMs", "sumPushMs", "sumPropagation
 const RESOURCE_FIELDS = ["peakRssMiB", "peakHeapMiB", "cpuSeconds", "eventLoopDelayMs"];
 
 // validateConfig guarantees local http URLs with an explicit port.
-function localAddress(serverUrl) {
+export function localAddress(serverUrl) {
   const url = new URL(serverUrl);
   const hostname = url.hostname.replace(/^\[|\]$/g, "");
   return { host: hostname === "localhost" ? "0.0.0.0" : hostname, port: Number(url.port) };
@@ -104,7 +104,7 @@ export async function stopProcess(child, timeoutMs) {
   await child.logFinished;
 }
 
-async function waitForHealth(url, child, label, fetchImpl = fetch) {
+export async function waitForHealth(url, child, label, fetchImpl = fetch) {
   const started = performance.now();
   let latest;
   while (performance.now() - started < STARTUP_TIMEOUT_MS) {
@@ -132,12 +132,18 @@ async function waitForHealth(url, child, label, fetchImpl = fetch) {
   throw new Error(`Timed out waiting for ${label} at ${url}: ${latest ?? "no response"}`);
 }
 
-async function buildService(logFile) {
+export async function buildService(logFile) {
   const child = startProcess("npm", ["--prefix", "service", "run", "build"], { cwd: projectRoot }, logFile);
   const code = await new Promise((resolve) => child.once("exit", resolve));
   await child.logFinished;
   if (code !== 0) throw new Error(`Service build failed with code ${code}; see ${logFile}`);
 }
+
+// The level engine keeps one temporary LevelDB store per subscription under
+// this directory (relative to the service's working directory) and removes it
+// on a clean close. A killed service leaves its stores behind, so every
+// repetition starts from an empty directory.
+export const LEVEL_STATE_DIRECTORY = path.join(projectRoot, "data", "incremental-state");
 
 export function heapArguments(maxOldSpaceMiB) {
   return maxOldSpaceMiB ? [`--max-old-space-size=${maxOldSpaceMiB}`] : [];
@@ -194,6 +200,7 @@ async function runManagedTrial(config, repetition, directory) {
     exitFailures.push(watchProcessExit(mock, "mock server", mockLog, lifecycle));
     await waitForHealth(`${config.mock.serverUrl}/health`, mock, "mock server", managedFetch);
 
+    if (config.service.version === "level") await fsp.rm(LEVEL_STATE_DIRECTORY, { recursive: true, force: true });
     service = startProcess(process.execPath, [
       ...heapArguments(config.experiment.serviceMaxOldSpaceMiB),
       "service/dist/index.js",
@@ -242,7 +249,7 @@ async function runManagedTrial(config, repetition, directory) {
   }
 }
 
-function processSnapshot(child, name, log) {
+export function processSnapshot(child, name, log) {
   if (!child) return { process: name, started: false, log };
   return {
     process: name,

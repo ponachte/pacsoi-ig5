@@ -4,10 +4,12 @@ import Fastify from "fastify";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { readConfig } from "./config.js";
 import { WeightDistribution } from "./distribution.js";
+import { configureHttp } from "./http.js";
 import { attachPodSources, startStreams } from "./streams.js";
 
 async function main() {
   const config = readConfig();
+  configureHttp();
   const procedures = new QuerySourceIterator({ distinct: true });
   const weights = new QuerySourceIterator({ distinct: true });
   const distribution = new WeightDistribution(config.distribution);

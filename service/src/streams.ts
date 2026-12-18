@@ -2,22 +2,9 @@ import { isAddition, QuerySourceIterator } from "@incremunica/user-tools";
 import { Mutex } from "async-mutex";
 import { WeightDistribution } from "./distribution.js";
 import * as Schemas from "./schemas.js";
+import { source } from "./sources.js";
 
 type ServiceVersion = "memory" | "level";
-
-type Source = {
-  value: string;
-  type: "graphql";
-  context: { schema: string; context: typeof Schemas.CONTEXT };
-};
-
-function source(baseUrl: string, slice: string, schema: string): Source {
-  return {
-    value: `${baseUrl}/slices/${encodeURIComponent(slice)}/query`,
-    type: "graphql",
-    context: { schema, context: Schemas.CONTEXT },
-  };
-}
 
 export function attachPodSources(
   podBaseUrls: string[],

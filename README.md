@@ -216,22 +216,87 @@ checkpoints are reported as within rounding rather than identical. The
 benchmark holds both strategies' data at once, so longer replays need a larger
 heap, for example `--max-old-space-size=16384` for `--days 1825`.
 
-To confirm the result end to end, run the normal experiment with
-`"service": { "distribution": "incremental" }` in `config.json` (a few
-repetitions suffice), then compare:
+The IG5 figures are made from an experiment run with
+`"service": { "distribution": "incremental" }` in `config.json`:
 
 ```sh
-python analysis/ig5_read_comparison.py results/read-benchmark-<timestamp> \
-  --lab-recompute results/experiment-<recompute run> \
-  --lab-incremental results/experiment-<incremental run>
+python analysis/ig5_figures.py results/experiment-<incremental run>
+python analysis/ig5_growth.py results/experiment-<incremental run>
 python analysis/centralized_reference.py results/experiment-<incremental run>
+python analysis/ig5_latency_overview.py --incremental results/experiment-<incremental run> \
+  --out results/figures-ig5
+python analysis/ig5_read_comparison.py results/read-benchmark-<timestamp> \
+  --lab-incremental results/experiment-<incremental run>
 ```
+
+`ig5_latency_overview.py --recompute` and `ig5_read_comparison.py
+--lab-recompute` optionally add a `recompute` experiment for comparison.
+
+## Non-incremental baseline (Comunica)
+
+The incremental service never queries all pods again after startup. The
+baseline shows what it would cost to do so after an update: a plain Comunica
+engine with GraphQL-LD support
+([`@comunica-graphql/query-sparql-graphql`](https://github.com/ponachte/comunica-feature-graphql))
+queries the current snapshot of every pod, with no subscriptions, and the
+table is computed from scratch.
+
+```sh
+node bin/latency-lab.js comunica-snapshot [--pods 10000] [--day 365] [--repetitions 3]
+```
+
+Instead of a full year, every repetition starts a fresh mock with
+`--initial-day`, so the pods already hold that day's data, and runs
+[`service/dist/snapshot.js`](service/src/snapshot.ts) once as its own process
+(with `serviceMaxOldSpaceMiB`, if set). It runs the service's two queries
+(procedure and weight), each federated over all pods, at the same time and
+with one engine each, since Comunica caches sources by URL and both slices of
+a pod share one. `timeToInsightMs` runs from the start of the queries until
+the CSV is computed. It excludes pushing the update, so it is a lower bound on
+the time to insight. The table is checked against the generator. HTTP requests
+go through at most 100 connections.
+
+Results go to `results/comunica-snapshot-<timestamp>/snapshot.ndjson`: a header
+(scale, host), one record per repetition (time to insight, per-query time and
+bindings, CSV time, peak RSS and heap, CPU time, the mock's snapshot count) or
+a failure record classified like the experiment's, and a summary. A run that
+runs out of memory or exceeds 30 minutes is a result.
+
+The figure compares the baseline with the incremental experiment on the same
+day:
+
+```sh
+python analysis/ig5_comunica_comparison.py --incremental results/experiment-<incremental run> \
+  --comunica results/comunica-snapshot-<timestamp> --out results/figures-ig5
+```
+
+Run both on the same machine. At 10,000 pods a day-30 snapshot needed about
+1.7 GiB and a day-120 snapshot about 2.7 GiB, so day 365 needs a machine with
+well over 6 GiB free.
+
+`@comunica-graphql/actor-query-source-identify-graphql` 4.2.11 closes its
+iterator before its buffered results are read, so every query returns nothing.
+[`service/src/comunica-graphql-patch.ts`](service/src/comunica-graphql-patch.ts)
+defers that close until the buffer is drained. Remove the patch once a fixed
+version is published.
 
 ## Scale expectations
 
 The dominant cost besides the data is the service's two long-lived SSE streams
 per pod: a 10,000-pod run keeps about 20,000 connections open. Raise the
 open-file limit on the VM before a full-scale run.
+
+The `level` engine additionally opens one temporary LevelDB store per
+subscription under `data/incremental-state/` (at least 20,000 stores for
+10,000 pods, each holding several open files), so it needs a considerably
+higher open-file limit and starts up much more slowly than `memory`. The lab
+empties that directory before every `level` repetition, since a killed
+service leaves its stores behind.
+
+The service disables the HTTP body timeout for its requests: subscriptions can
+stay silent for longer than undici's default of 300 s (procedures never change
+after startup, and a slow start delays the first weight event), and a
+subscription that is ended is not reopened by the query engine.
 
 ## Run the service as a container
 

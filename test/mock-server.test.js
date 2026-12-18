@@ -4,8 +4,8 @@ import { once } from "node:events";
 import { createMockPodServer } from "../mock/pod-server.js";
 import { observation } from "../src/mock/data.js";
 
-async function fixture(t, podCount = 2, writeConcurrency = 100) {
-  const server = createMockPodServer({ podCount, writeConcurrency, log: () => {} });
+async function fixture(t, podCount = 2, writeConcurrency = 100, initialDay = 0) {
+  const server = createMockPodServer({ podCount, writeConcurrency, initialDay, log: () => {} });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => server.closeAllConnections());
@@ -52,6 +52,16 @@ test("the snapshot holds the procedure and every observation up to the current d
   assert.equal(metrics.day, 1);
   assert.equal(metrics.observations, 2);
   assert.equal(metrics.triples, 4 + 2 * 8);
+});
+
+test("an initial day serves that day's snapshot without any push", async (t) => {
+  const base = await fixture(t, 1, 100, 3);
+  const data = await snapshot(base, "latency001");
+  assert.deepEqual(data.weightObservations.map(({ id }) => id), [0, 1, 2, 3].map((day) => observation(base, "latency001", 1, day).id));
+  const metrics = await (await fetch(`${base}/metrics`)).json();
+  assert.equal(metrics.day, 3);
+  assert.equal(metrics.observations, 4);
+  assert.equal(metrics.snapshots, 1);
 });
 
 test("a day is pushed once to every pod in pod order", async (t) => {

@@ -68,7 +68,7 @@ function timeReads(distribution, reads) {
   return { csv, durations };
 }
 
-function host() {
+export function host() {
   const cpus = os.cpus();
   return {
     node: process.version,

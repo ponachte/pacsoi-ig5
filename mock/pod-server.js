@@ -36,10 +36,13 @@ function writeEvent(reply, chunk) {
   return new Promise((resolve) => reply.write(chunk, (error) => resolve(!error)));
 }
 
-export function createMockPodServer({ podCount, writeConcurrency = 100, publicUrl, log } = {}) {
+// `initialDay` starts the pods as if that many days had already been pushed,
+// so a snapshot of a late day needs no pushes (the Comunica baseline).
+export function createMockPodServer({ podCount, writeConcurrency = 100, initialDay = 0, publicUrl, log } = {}) {
   if (!Number.isInteger(podCount) || podCount < 1) throw new Error("podCount must be a positive integer");
   if (!Number.isInteger(writeConcurrency) || writeConcurrency < 1) throw new Error("writeConcurrency must be a positive integer");
-  let day = 0;
+  if (!Number.isInteger(initialDay) || initialDay < 0) throw new Error("initialDay must be a non-negative integer");
+  let day = initialDay;
   let pushing = false;
   const subscribers = new Map();
   const counters = { requests: 0, snapshots: 0, events: 0, handlerErrors: 0, clientErrors: 0 };
@@ -169,6 +172,7 @@ function cliOptions(argv) {
       "public-url": { type: "string" },
       "pod-count": { type: "string" },
       "write-concurrency": { type: "string", default: "100" },
+      "initial-day": { type: "string", default: "0" },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -179,10 +183,12 @@ function cliOptions(argv) {
     publicUrl: values["public-url"],
     podCount: Number(values["pod-count"]),
     writeConcurrency: Number(values["write-concurrency"]),
+    initialDay: Number(values["initial-day"]),
   };
   if (!Number.isInteger(options.port) || options.port < 0) throw new Error("--port is invalid");
   if (!Number.isInteger(options.podCount) || options.podCount < 1) throw new Error("--pod-count is required");
   if (!Number.isInteger(options.writeConcurrency) || options.writeConcurrency < 1) throw new Error("--write-concurrency is invalid");
+  if (!Number.isInteger(options.initialDay) || options.initialDay < 0) throw new Error("--initial-day is invalid");
   return options;
 }
 
@@ -194,6 +200,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
 Options:
   --pod-count=<number>  Number of virtual pods (required)
   --write-concurrency=<n>  Pods notified per wave when a day is pushed (default: 100)
+  --initial-day=<n>     Start as if days 1..n were already pushed (default: 0)
   --host=<address>      Listen address (default: 0.0.0.0)
   --port=<number>       Listen port (default: 3001)
   --public-url=<url>    URL reachable by the service
